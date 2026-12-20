@@ -1,0 +1,35 @@
+# «Будильник» базы: бесплатный Supabase усыпляет проект после 7 дней без запросов.
+# Раз в 3 дня GitHub сам стучится в базу (функция club_ping), и она не засыпает между вечерами.
+name: Будильник базы
+
+on:
+  schedule:
+    - cron: '17 6 */3 * *'   # примерно раз в 3 дня, 06:17 по Гринвичу
+  workflow_dispatch:          # можно запустить вручную: Actions → «Будильник базы» → Run workflow
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Разбудить базу
+        run: |
+          URL=$(sed -n "s/.*url: *'\([^']*\)'.*/\1/p" js/config.js)
+          KEY=$(sed -n "s/.*key: *'\([^']*\)'.*/\1/p" js/config.js)
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then echo "База ещё не подключена — будить некого."; exit 0; fi
+          if [ "${KEY#eyJ}" != "$KEY" ]; then
+            curl -fsS -X POST "$URL/rest/v1/rpc/club_ping" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}'
+          else
+            curl -fsS -X POST "$URL/rest/v1/rpc/club_ping" -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}'
+          fi
+
+      # GitHub выключает расписание, если в хранилище 60 дней не было изменений. Этот шаг продлевает его.
+      - name: Не дать GitHub выключить будильник
+        run: |
+          curl -fsS -X PUT -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/budilnik.yml/enable" || true
